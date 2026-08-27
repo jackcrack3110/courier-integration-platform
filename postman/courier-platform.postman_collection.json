@@ -1,0 +1,92 @@
+{
+  "info": {
+    "name": "Multi-Courier Integration Platform",
+    "description": "Unified, courier-agnostic API for creating, tracking, and cancelling shipments across courier partners (UrbaneBolt live, MockCourier for demos with no credentials needed).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:3000" },
+    { "key": "order_id", "value": "ORD-DEMO-0001" },
+    { "key": "batch_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness",
+          "request": { "method": "GET", "url": "{{base_url}}/health" }
+        },
+        {
+          "name": "Readiness (checks DB connectivity)",
+          "request": { "method": "GET", "url": "{{base_url}}/health/ready" }
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "Create order - MockCourier (no credentials needed)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"courier_partner\": \"mockcourier\",\n  \"service_type\": \"STANDARD\",\n  \"payment\": { \"mode\": \"COD\", \"collectable_value\": 499 },\n  \"package\": {\n    \"weight_kg\": 1.2,\n    \"length_cm\": 12,\n    \"breadth_cm\": 10,\n    \"height_cm\": 8,\n    \"quantity\": 1,\n    \"description\": \"Paperback books\",\n    \"declared_value\": 499,\n    \"invoice_number\": \"INV-0001\",\n    \"invoice_date\": \"2026-08-20\"\n  },\n  \"pickup\": {\n    \"name\": \"Warehouse A\",\n    \"phone\": \"9425018023\",\n    \"email\": \"warehouse@example.com\",\n    \"address_line1\": \"Plot 12, Industrial Area\",\n    \"city\": \"Bhopal\",\n    \"state\": \"Madhya Pradesh\",\n    \"pincode\": \"462023\",\n    \"country\": \"IN\"\n  },\n  \"delivery\": {\n    \"name\": \"Jane Customer\",\n    \"phone\": \"8320226438\",\n    \"email\": \"jane@example.com\",\n    \"address_line1\": \"Flat 4B, Om Nagar Society\",\n    \"city\": \"Surat\",\n    \"state\": \"Gujarat\",\n    \"pincode\": \"395007\",\n    \"country\": \"IN\"\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Create order - UrbaneBolt",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"ORD-URBANEBOLT-0001\",\n  \"courier_partner\": \"urbanebolt\",\n  \"service_type\": \"SAME_DAY\",\n  \"payment\": { \"mode\": \"COD\", \"collectable_value\": 100 },\n  \"package\": {\n    \"weight_kg\": 1.1,\n    \"length_cm\": 12,\n    \"breadth_cm\": 10,\n    \"height_cm\": 10,\n    \"quantity\": 1,\n    \"description\": \"Books\",\n    \"declared_value\": 100,\n    \"invoice_number\": \"INV0002\",\n    \"invoice_date\": \"2024-10-02\"\n  },\n  \"pickup\": {\n    \"name\": \"Rohit Athaley\",\n    \"phone\": \"9425018023\",\n    \"email\": \"bhopal@mbdgroup.com\",\n    \"address_line1\": \"HOLY FAITH INTERNATIONAL P LTD, Plot No. l37-138-139 Sector-I Spl. Industrial Area Govindpura\",\n    \"city\": \"Govindpura\",\n    \"state\": \"BHOPAL\",\n    \"pincode\": \"122017\",\n    \"country\": \"IN\"\n  },\n  \"delivery\": {\n    \"name\": \"Satyam Convent School\",\n    \"phone\": \"8320226438\",\n    \"email\": \"test2@ail.com\",\n    \"address_line1\": \"Plot No. 26-27, Om Nagar Society, Sumbhal\",\n    \"city\": \"Surat\",\n    \"state\": \"GUJRAT\",\n    \"pincode\": \"122001\",\n    \"country\": \"IN\"\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Create order - unsupported courier (400 example)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"ORD-BAD-COURIER\",\n  \"courier_partner\": \"not-a-real-courier\",\n  \"payment\": { \"mode\": \"PREPAID\" },\n  \"package\": {\n    \"weight_kg\": 1,\n    \"length_cm\": 10,\n    \"breadth_cm\": 10,\n    \"height_cm\": 10,\n    \"quantity\": 1,\n    \"description\": \"Books\",\n    \"declared_value\": 100,\n    \"invoice_number\": \"INV-1\",\n    \"invoice_date\": \"2026-08-20\"\n  },\n  \"pickup\": {\n    \"name\": \"Warehouse A\",\n    \"phone\": \"9425018023\",\n    \"address_line1\": \"Plot 12\",\n    \"city\": \"Bhopal\",\n    \"state\": \"Madhya Pradesh\",\n    \"pincode\": \"462023\",\n    \"country\": \"IN\"\n  },\n  \"delivery\": {\n    \"name\": \"Jane Customer\",\n    \"phone\": \"8320226438\",\n    \"address_line1\": \"Flat 4B\",\n    \"city\": \"Surat\",\n    \"state\": \"Gujarat\",\n    \"pincode\": \"395007\",\n    \"country\": \"IN\"\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Track order",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/orders/{{order_id}}/track" }
+        },
+        {
+          "name": "Cancel order",
+          "request": { "method": "POST", "url": "{{base_url}}/api/v1/orders/{{order_id}}/cancel" }
+        },
+        {
+          "name": "Bulk create orders (up to 100, mixed couriers)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/orders/bulk",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orders\": [\n    {\n      \"order_id\": \"ORD-BULK-0001\",\n      \"courier_partner\": \"mockcourier\",\n      \"payment\": { \"mode\": \"PREPAID\" },\n      \"package\": { \"weight_kg\": 1, \"length_cm\": 10, \"breadth_cm\": 10, \"height_cm\": 10, \"quantity\": 1, \"description\": \"Books\", \"declared_value\": 200, \"invoice_number\": \"INV-B1\", \"invoice_date\": \"2026-08-20\" },\n      \"pickup\": { \"name\": \"Warehouse A\", \"phone\": \"9425018023\", \"address_line1\": \"Plot 12\", \"city\": \"Bhopal\", \"state\": \"Madhya Pradesh\", \"pincode\": \"462023\", \"country\": \"IN\" },\n      \"delivery\": { \"name\": \"Customer One\", \"phone\": \"8320226438\", \"address_line1\": \"House 1\", \"city\": \"Surat\", \"state\": \"Gujarat\", \"pincode\": \"395007\", \"country\": \"IN\" }\n    },\n    {\n      \"order_id\": \"ORD-BULK-0002\",\n      \"courier_partner\": \"urbanebolt\",\n      \"payment\": { \"mode\": \"COD\", \"collectable_value\": 350 },\n      \"package\": { \"weight_kg\": 2, \"length_cm\": 15, \"breadth_cm\": 12, \"height_cm\": 10, \"quantity\": 1, \"description\": \"Electronics accessory\", \"declared_value\": 350, \"invoice_number\": \"INV-B2\", \"invoice_date\": \"2026-08-20\" },\n      \"pickup\": { \"name\": \"Warehouse A\", \"phone\": \"9425018023\", \"address_line1\": \"Plot 12\", \"city\": \"Bhopal\", \"state\": \"Madhya Pradesh\", \"pincode\": \"462023\", \"country\": \"IN\" },\n      \"delivery\": { \"name\": \"Customer Two\", \"phone\": \"8320226439\", \"address_line1\": \"House 2\", \"city\": \"Indore\", \"state\": \"Madhya Pradesh\", \"pincode\": \"452001\", \"country\": \"IN\" }\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Get bulk batch status",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/orders/bulk/{{batch_id}}" }
+        }
+      ]
+    }
+  ]
+}

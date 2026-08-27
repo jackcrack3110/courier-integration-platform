@@ -1,0 +1,121 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Every status the unified platform recognizes. Courier-specific statuses are
+// normalized down to this set by each adapter's mapper (see src/couriers/*/mapper.ts).
+enum ShipmentStatus {
+  PENDING // accepted by us, not yet sent to the courier (bulk item queued)
+  CREATED // courier has acknowledged the shipment and issued an AWB
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  FAILED // courier rejected the order, or all retry attempts were exhausted
+}
+
+enum BatchStatus {
+  PROCESSING
+  COMPLETED
+}
+
+enum BatchItemStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+// One row per shipment ever created through the platform, regardless of which
+// courier partner fulfilled it. `orderId` is the caller-supplied idempotency key.
+model Order {
+  id          String   @id @default(uuid())
+  orderId     String   @unique
+  courierPartner String
+
+  courierOrderId String?
+  awbNumber      String?
+
+  status ShipmentStatus @default(PENDING)
+
+  // Full audit trail of what we sent the courier and what it sent back, so a
+  // support engineer can debug a bad shipment without reproducing the call.
+  requestPayload  Json?
+  responsePayload Json?
+  failureReason   String?
+
+  batchItem BatchItem?
+
+  trackingEvents TrackingEvent[]
+
+  createdAt DateTime @updatedAt @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([courierPartner])
+  @@index([status])
+  @@map("orders")
+}
+
+// Append-only. Every status transition we observe for a shipment - whether from
+// polling the courier's tracking endpoint or a future webhook - gets a new row
+// here. Never updated or deleted, so it doubles as an audit log.
+model TrackingEvent {
+  id        String         @id @default(uuid())
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId   String
+  status    ShipmentStatus
+  rawPayload Json?
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([orderId, occurredAt])
+  @@map("tracking_events")
+}
+
+// One row per bulk-create submission. Lets the caller poll GET
+// /api/v1/orders/bulk/:batchId for progress instead of holding the HTTP
+// connection open for up to 100 courier calls.
+model Batch {
+  id           String      @id @default(uuid())
+  totalOrders  Int
+  status       BatchStatus @default(PROCESSING)
+  items        BatchItem[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("batches")
+}
+
+// Per-order-in-batch outcome. Kept separate from Order so we can record a
+// FAILED item (bad courier_partner, validation error) even when no Order row
+// was ever created for it.
+model BatchItem {
+  id      String @id @default(uuid())
+  batch   Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batchId String
+
+  orderId String // caller-supplied order_id, mirrors Order.orderId
+
+  order   Order? @relation(fields: [internalOrderId], references: [id])
+  internalOrderId String? @unique
+
+  status       BatchItemStatus @default(PENDING)
+  errorCode    String?
+  errorMessage String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Order.orderId is the real, global idempotency key (see Order model);
+  // this compound key only stops the same order_id appearing twice within
+  // one bulk submission - resubmitting it in a later batch is legitimate and
+  // resolves to the same underlying Order via the global unique constraint.
+  @@unique([batchId, orderId])
+  @@index([batchId])
+  @@map("batch_items")
+}

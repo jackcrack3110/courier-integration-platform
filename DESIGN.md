@@ -96,15 +96,33 @@ reach the database or a consumer - only our normalized set does.
 
 ## 4. Idempotency
 
-`Order.orderId` has a unique DB constraint - that, not application logic, is
-the actual guarantee. `order.service.createOrder` does a fast-path
-check-then-act (look up, then insert) for the common case, but the insert is
-wrapped (`order.repository.tryCreate`) to catch a unique-violation and treat
-it as "someone else just created this" rather than crash - the only way two
-concurrent requests for the same `order_id` can't both trigger a courier
-call. A replay of an already-succeeded `order_id` returns the stored result
-without calling the courier again; a replay of a previously `FAILED` order
-(no AWB was ever issued) is treated as a retry and reuses the same row.
+`Order.orderId` has a unique DB constraint, and that - not application logic
+- is what actually prevents two shipments. There are two places a race can
+happen, and each is closed at the database level rather than by
+check-then-act alone:
+
+- **Two requests for a brand-new `order_id`.** Both can pass the
+  application's "does it exist?" lookup, but only one `INSERT` can win the
+  unique index. `order.repository.tryCreate` catches the loser's
+  unique-violation and returns `null` instead of throwing; the loser then
+  re-fetches and returns the winner's row *without ever calling the
+  courier*. Only the transaction that actually won the insert proceeds to
+  `callCourierAndPersist` - there's no way for the courier to be called
+  twice here.
+- **Two requests retrying the same `FAILED` order_id.** This is a separate
+  path (the row already exists, so `tryCreate` isn't involved) and needs its
+  own guard: `order.repository.claimForRetry` does a conditional
+  `UPDATE ... WHERE id = ? AND status = 'FAILED'`, a compare-and-swap at the
+  database level. Postgres serializes concurrent updates to the same row, so
+  exactly one caller's update reports `count === 1` and proceeds to call the
+  courier; the other sees `count === 0` and backs off. This holds across
+  multiple horizontally-scaled app instances too, since the guarantee lives
+  in Postgres, not in any one process's memory.
+
+A replay of an already-succeeded `order_id` returns the stored result
+without calling the courier again (`awbNumber` is already set); a replay
+while a create/retry is still in flight (`status === PENDING`) also returns
+the current state rather than racing a second courier call.
 
 ## 5. Bulk processing (100 orders)
 
@@ -205,12 +223,15 @@ reconciliation (see below), not silently retried in the background.
   this is called out explicitly rather than presented as certain - it's the
   single biggest risk in this codebase and the first thing to correct
   against real UrbaneBolt responses.
-- **No distributed lock on `order_id`.** The unique DB constraint prevents
-  two *rows*, but two concurrent requests for a brand-new `order_id` can
-  both reach `callCourierAndPersist` before either commits, so in the
-  worst case a courier could see two `createShipment` calls for the same
-  order (the second one loses the DB race and its result is discarded, but
-  the courier call itself already happened). A short-lived Redis lock
-  keyed on `order_id` would close this gap; left out here as it's a genuine
-  edge case (two requests racing within milliseconds) against added
-  operational complexity.
+- **The idempotency guard is per-row, not per-batch.** Both create-race and
+  retry-race are closed at the database level (Section 4), so the courier is
+  never called twice for the same `order_id` concurrently - even across
+  multiple horizontally-scaled API/worker instances, since the guarantee
+  lives in Postgres row locking, not in-process state. What's *not* covered:
+  a caller retrying with a different courier_partner for the same order_id
+  after it already succeeded with a different one - `createOrder` treats an
+  already-succeeded order as settled and returns it as-is, silently ignoring
+  the new courier_partner, rather than erroring on the mismatch. That's a
+  narrow enough case (a client bug, not a concurrency issue) that I'd add an
+  explicit conflict check before shipping this, but didn't prioritize over
+  the concurrency correctness above.

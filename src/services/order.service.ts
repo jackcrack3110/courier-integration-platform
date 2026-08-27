@@ -40,7 +40,18 @@ export async function createOrder(
   if (existing) {
     const settled = existing.awbNumber !== null || existing.status === ShipmentStatus.PENDING;
     if (settled) return { order: existing, created: false };
-    // status === FAILED and no AWB was ever issued: safe to retry on the same row.
+
+    // status === FAILED and no AWB was ever issued: safe to retry, but two
+    // concurrent retries of the same order_id must not both call the
+    // courier. claimForRetry is a compare-and-swap (FAILED -> PENDING) at
+    // the database level - only the caller that actually flips the row
+    // proceeds; the loser treats it as already in flight, mirroring how
+    // tryCreate's unique-constraint race is handled below for brand-new orders.
+    const claimed = await orderRepo.claimForRetry(existing.id);
+    if (!claimed) {
+      const current = await orderRepo.findByOrderId(input.orderId);
+      return { order: current ?? existing, created: false };
+    }
     return callCourierAndPersist(existing, partnerKey, input, log);
   }
 

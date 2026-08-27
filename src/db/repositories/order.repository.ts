@@ -49,6 +49,24 @@ export async function tryCreate(data: CreatePendingInput): Promise<Order | null>
   }
 }
 
+/**
+ * Atomically transitions a FAILED order back to PENDING so it can be retried
+ * - a compare-and-swap via the WHERE clause, not a read-then-write. Postgres
+ * serializes concurrent UPDATEs to the same row, so if two requests retry the
+ * same order_id at the same instant, exactly one `updateMany` reports
+ * count === 1 and only that caller goes on to call the courier; the other
+ * gets count === 0 and must treat the order as already in flight. This holds
+ * across multiple app instances too, since the guarantee lives in Postgres,
+ * not in this process's memory.
+ */
+export async function claimForRetry(id: string): Promise<boolean> {
+  const result = await prisma.order.updateMany({
+    where: { id, status: PrismaShipmentStatus.FAILED },
+    data: { status: PrismaShipmentStatus.PENDING },
+  });
+  return result.count === 1;
+}
+
 export interface MarkSucceededInput {
   courierOrderId: string;
   awbNumber: string;
